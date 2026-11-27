@@ -126,12 +126,18 @@ Windows gives no way to make it fail on demand.
 
 ### CA8
 
-CA8 is ignored in the suite. A stop with keep-alive requests arriving can wait
-forever for a worker that never leaves its loop, and so could `aad6568`
-(measured on Windows on 2026-11-26: 3 of 3 runs against `aad6568` and 2 of 3
-against IOCP-LISTEN-1 hung in some round). It is the bench of its own slice
-(spec `webtools-sse-s-iocp-stop-under-load`), which removes the `Ignore`.
-Without the `Ignore`, run it with
-`-Tests StopWithRequestsArrivingReturns -TestTimeout 400`.
+CA8 is the bench of IOCP-STOP-1. Before it, a stop with keep-alive requests
+arriving could wait forever for a worker that never left its loop (measured
+on Windows on 2026-11-26: 3 of 3 runs against `aad6568` and 3 of 6 against
+IOCP-LISTEN-1 hung in some round). Run it in ten processes, naming it ten
+times in `-Tests`, with `-TestTimeout 400`. The script only requires
+`Tests Found : 1`, so the run passes only if every log also has
+`Tests Passed : 1` and `Tests Ignored : 0` (spaces before the colon vary, so
+match them as `Tests Passed\s*:\s*1\s*$` and `Tests Ignored\s*:\s*0\s*$`),
+`iocp-listen-observations.log` has 100
+`StopListen returned` lines and no `did not return`, and no leak report
+names `THorseIocpWorker` or the 49452 and 8236 byte blocks (one leaked
+connection context). The negative control is the same run with
+`-HorseSource` on the `7f60d4d` sources, which hangs in some process.
 
 These tests need a licensed Delphi, so the public FPC job does not run them.

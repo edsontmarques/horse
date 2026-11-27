@@ -91,12 +91,7 @@ type
     [Test]
     procedure RefusedListenLeavesThePortFree;
 
-    { A stop with keep-alive requests arriving can wait forever for a worker,
-      already in aad6568 (measured on Windows on 2026-11-26). It is the bench of
-      its own slice (spec webtools-sse-s-iocp-stop-under-load), which removes
-      this Ignore. }
     [Test]
-    [Ignore('IOCP stop under load never returns at times: spec webtools-sse-s-iocp-stop-under-load')]
     procedure StopWithRequestsArrivingReturns;
 
     [Test]

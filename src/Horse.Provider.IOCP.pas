@@ -392,6 +392,11 @@ implementation
 
 {$IFDEF MSWINDOWS}
 
+{ IOCP-STOP-1 — declared here, as Horse.Provider.HttpSys does, so that it does
+  not depend on the Windows unit of each compiler declaring it. }
+function IocpCancelIoEx(hFile: THandle; lpOverlapped: POverlapped): BOOL; stdcall;
+  external 'kernel32.dll' name 'CancelIoEx';
+
 var
   fnAcceptEx: TAcceptEx = nil;
   fnGetAcceptExSockaddrs: TGetAcceptExSockaddrs = nil;
@@ -1125,16 +1130,15 @@ end;
   out. On a failure the connection is abandoned and the result is False. }
 function TIocpRawResponse.SendAll(const AData: TBytes; AOffset, ACount: Integer): Boolean;
 var
-  LSocket: TSocket;
   LSent: Integer;
 begin
   while (not FDeliveryFailed) and (ACount > 0) do
   begin
-    LSocket := FContext.Socket;
-    if LSocket = INVALID_SOCKET then
+    { IOCP-STOP-1 — closed is the Closed flag (see WriteV). }
+    if InterlockedCompareExchange(FContext.Closed, 0, 0) <> 0 then
       LSent := SOCKET_ERROR
     else
-      LSent := SendFunction(LSocket, AData[AOffset], ACount);
+      LSent := SendFunction(FContext.Socket, AData[AOffset], ACount);
     if LSent <= 0 then
       AbandonConnection
     else
@@ -1148,7 +1152,6 @@ end;
 
 procedure TIocpRawResponse.WriteV(const AHeaderBytes, ABodyBytes: TBytes);
 var
-  LSocket: TSocket;
   LSent: Integer;
   LHeaderLength: Integer;
 begin
@@ -1156,11 +1159,12 @@ begin
   if FDeliveryFailed then
     Exit;
 
-  LSocket := FContext.Socket;
-  if LSocket = INVALID_SOCKET then
+  { IOCP-STOP-1 — a closed context keeps its handle until the last reference
+    goes, so closed is the Closed flag, not an invalid handle. }
+  if InterlockedCompareExchange(FContext.Closed, 0, 0) <> 0 then
     LSent := SOCKET_ERROR
   else
-    LSent := GatherSendFunction(LSocket, AHeaderBytes, ABodyBytes);
+    LSent := GatherSendFunction(FContext.Socket, AHeaderBytes, ABodyBytes);
   if LSent < 0 then
   begin
     AbandonConnection;
@@ -1265,8 +1269,9 @@ begin
 end;
 
 { IOCP-SEND-1 — a connection is always closed through the registry: it removes
-  the context, closes the socket once and releases the registry's reference,
-  while the work item keeps its own until it ends. }
+  the context, ends the connection once and releases the registry's reference,
+  while the work item keeps its own until it ends; the handle goes with the
+  last reference (IOCP-STOP-1). }
 procedure TIocpRawResponse.CloseConnection;
 begin
   THorseProviderIOCP.FRegistry.Close(FContext);
@@ -1429,6 +1434,9 @@ begin
   Accepted := False;
 end;
 
+{ IOCP-STOP-1 — the last reference releases the handle and then the Winsock
+  reference PostAccept took for this context, so that a release coming after
+  the stop's WSACleanup still has Winsock. }
 destructor TIocpConnectionContext.Destroy;
 begin
   if Socket <> INVALID_SOCKET then
@@ -1436,6 +1444,7 @@ begin
     closesocket(Socket);
     Socket := INVALID_SOCKET;
   end;
+  WSACleanup;
   inherited;
 end;
 
@@ -1498,7 +1507,6 @@ end;
 procedure TIocpConnectionRegistry.Close(AContext: TIocpConnectionContext);
 var
   LRemoved: Boolean;
-  LSocketToClose: TSocket;
 begin
   if AContext = nil then
     Exit;
@@ -1513,10 +1521,16 @@ begin
     FSync.Leave;
   end;
 
-  LSocketToClose := AContext.Socket;
-  AContext.Socket := INVALID_SOCKET;
-  if LSocketToClose <> INVALID_SOCKET then
-    closesocket(LSocketToClose);
+  { IOCP-STOP-1 — closing ends the connection but keeps the handle. A thread
+    still holding a reference may have read it, and a released handle value can
+    already belong to another socket when that thread uses it: a WSARecv posted
+    there never completes on this port, and the stop waits for it forever. The
+    last reference releases the handle (Destroy). Cancelling sends the pending
+    WSARecv to the port; a later one fails at once on the shut socket. Both
+    returns are ignored: a context not yet accepted has nothing to shut down
+    nor to cancel. }
+  shutdown(AContext.Socket, SD_BOTH);
+  IocpCancelIoEx(THandle(AContext.Socket), nil);
 
   { The initial reference belongs to the registry and may only be released
     when this registry actually removed the context. }
@@ -1710,10 +1724,20 @@ var
   LAcceptSocket: TSocket;
   LContext: TIocpConnectionContext;
   dwBytes: DWORD;
+  LWsaData: TWSAData;
 begin
+  { IOCP-STOP-1 — every context holds a Winsock reference from here until its
+    Destroy. The context owns it from Create on, so it is not given back here
+    if Create raises: Destroy does that. }
+  if WSAStartup(MakeWord(2, 2), LWsaData) <> 0 then
+    Exit;
+
   LAcceptSocket := socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if LAcceptSocket = INVALID_SOCKET then
+  begin
+    WSACleanup;
     Exit;
+  end;
 
   LContext := TIocpConnectionContext.Create(LAcceptSocket);
   FRegistry.Add(LContext);
@@ -2246,9 +2270,10 @@ begin
     FListenSocket := INVALID_SOCKET;
   end;
 
-  { Closing every registered socket cancels pending AcceptEx/WSARecv calls.
-    Workers remain alive until all resulting completion packets have released
-    their operation references. }
+  { IOCP-STOP-1 — the listen socket closes first: AcceptEx runs on it, so
+    closing it is what cancels the pending accepts. Closing every registered
+    connection then cancels its pending WSARecv. Workers remain alive until all
+    resulting completion packets have released their operation references. }
   FRegistry.CloseAll;
   FWorkers.Clear;
 
@@ -2547,7 +2572,7 @@ end;
 function TIocpStreamWriter.IsConnected: Boolean;
 begin
   Result := Assigned(FRawRes) and (not FRawRes.FDeliveryFailed) and
-    (FRawRes.FContext.Socket <> INVALID_SOCKET);
+    (InterlockedCompareExchange(FRawRes.FContext.Closed, 0, 0) = 0);
 end;
 
 function IocpStreamWriterFactory(const AResponse: THorseResponse): IHorseStreamWriter;
