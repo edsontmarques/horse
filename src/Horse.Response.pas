@@ -58,9 +58,6 @@ type
     procedure SendHeaders;
   protected
     FResponse: THorseResponse;
-    { STREAM-INDY-1 — decided once, in the constructor. The default frames the
-      body in chunks except over HTTP/2 and for text/event-stream. }
-    function UsesChunkedTransfer(const AProtocol, AContentType: string): Boolean; virtual;
     procedure SendRawHeaders; virtual; abstract;
     procedure WriteRawBytes(const ABytes: TBytes); virtual; abstract;
   public
@@ -74,7 +71,6 @@ type
 
   THorseWebBrokerStreamWriter = class(THorseStreamWriterBase)
   protected
-    function UsesChunkedTransfer(const AProtocol, AContentType: string): Boolean; override;
     procedure SendRawHeaders; override;
     procedure WriteRawBytes(const ABytes: TBytes); override;
   public
@@ -937,7 +933,7 @@ begin
 {$IF CompilerVersion >= 32}   // Delphi 10.2 Tokyo+ — TCookie.HttpOnly (Berlin's Web.HTTPApp lacks it)
     LWebCookie.HttpOnly := LState.HttpOnly;
 {$IFEND}
-{$IF CompilerVersion >= 34}   // Delphi 10.4 Sydney+ — TCookie.SameSite (string)
+{$IF CompilerVersion >= 35}   // Delphi 11 Alexandria+ — TCookie.SameSite; 10.4 Sydney lacks this property (issue #633)
     case LState.SameSite of
       ssStrict: LWebCookie.SameSite := 'Strict';
       ssLax:    LWebCookie.SameSite := 'Lax';
@@ -1178,13 +1174,11 @@ begin
       LProtocol := THorseRequest(FResponse.Request).RawWebRequest.ProtocolVersion;
   end;
 
-  FUseChunked := UsesChunkedTransfer(LProtocol, LContentType);
-end;
-
-function THorseStreamWriterBase.UsesChunkedTransfer(const AProtocol, AContentType: string): Boolean;
-begin
-  Result := (not SameText(AProtocol, 'HTTP/2')) and
-            (not SameText(AContentType, 'text/event-stream'));
+  { Chunked transfer-coding exists only in HTTP/1.1. HTTP/2 and HTTP/3 frame
+    the body themselves and forbid Transfer-Encoding (RFC 9113 s8.2.2,
+    RFC 9114 s4.2), so neither may be given a chunked writer. }
+  FUseChunked := (not SameText(LProtocol, 'HTTP/2')) and
+                 (not SameText(LProtocol, 'HTTP/3'));
 end;
 
 procedure THorseStreamWriterBase.SendHeaders;
@@ -1294,22 +1288,6 @@ end;
 
 { THorseWebBrokerStreamWriter }
 
-{ STREAM-INDY-1 — Indy always writes a Content-Length unless the response
-  declares a non-identity Transfer-Encoding: with ContentLength = -1 its
-  WriteHeader computes the length from ContentText or ContentStream, or sends
-  its default HTML page. A body of unknown length therefore has to be chunked
-  on Indy, text/event-stream included (EventSource accepts chunked SSE, and the
-  Indy server speaks HTTP/1.1). Other WebBroker hosts (ISAPI, CGI, Apache) keep
-  the default, so IIS or Apache do not frame the chunks twice. }
-function THorseWebBrokerStreamWriter.UsesChunkedTransfer(const AProtocol, AContentType: string): Boolean;
-begin
-  {$IF NOT DEFINED(FPC)}
-  if FResponse.RawWebResponse is TIdHTTPAppResponse then
-    Exit(True);
-  {$ENDIF}
-  Result := inherited UsesChunkedTransfer(AProtocol, AContentType);
-end;
-
 procedure THorseWebBrokerStreamWriter.SendRawHeaders;
 begin
   if FResponse.RawWebResponse <> nil then
@@ -1323,18 +1301,21 @@ begin
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.ResponseNo := FResponse.Status;
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.ResponseText := 'OK';
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.ContentType := FResponse.RawWebResponse.ContentType;
-
-      { STREAM-INDY-1 — a Content-Length of 0 here made the client end the
-        response at the header (and, chunked, sent both Content-Length and
-        Transfer-Encoding). Declaring chunked keeps WriteHeader from computing
-        a length or sending its default page. No ContentStream is set, so Indy
-        writes nothing after the final chunk. }
-      TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.TransferEncoding := 'chunked';
-      TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.ContentLength := -1;
+      
+      { For streaming (FUseChunked = True), tell Indy's WriteHeader that this
+        is chunked transfer so it skips Content-Length auto-calculation.
+        Content-Length: 0 would cause curl to stop reading before any events
+        arrive. FSent := True (below) prevents Indy from writing its own body
+        after the route handler returns, so no empty-TMemoryStream bypass is
+        needed. }
+      if FUseChunked then
+        TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.TransferEncoding := 'chunked';
 
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).MoveCookiesAndCustomHeaders;
-      { SendHeaders added Transfer-Encoding as a custom header; Indy appends
-        custom headers without removing duplicates. }
+      { SendHeaders added Transfer-Encoding as a custom header, and Indy
+        appends custom headers without removing duplicates: the response
+        would carry Transfer-Encoding twice. The ResponseInfo property is
+        the one Indy acts on. }
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.CustomHeaders.Values['Transfer-Encoding'] := '';
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FResponseInfo.WriteHeader;
       TIdHTTPAppResponseFriend(FResponse.RawWebResponse).FSent := True;

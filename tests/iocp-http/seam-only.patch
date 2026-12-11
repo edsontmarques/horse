@@ -4,7 +4,7 @@
      function GetBody: TStream;
    end;
  
-+  { IOCP-SEND-1 negative control: the seam only. }
++  { Negative control: the seam only. }
 +  TIocpSendFunction = function(ASocket: TSocket; const ABuffer; ALength: Integer): Integer;
 +  TIocpGatherSendFunction = function(ASocket: TSocket; const AHeaderBytes, ABodyBytes: TBytes): Integer;
 +

@@ -156,7 +156,7 @@ type
     function GetBody: TStream;
   end;
 
-  { IOCP-SEND-1 — the low-level sends of a response. Both return the number of
+  { The low-level sends of a response. Both return the number of
     bytes the socket accepted, which may be fewer than offered, or SOCKET_ERROR.
     Tests replace them to force partial sends and failures. }
   TIocpSendFunction = function(ASocket: TSocket; const ABuffer; ALength: Integer): Integer;
@@ -168,7 +168,7 @@ type
     FContext: TIocpConnectionContext;
     FHeaders: TDictionary<string, string>;
     FHeadersSent: Boolean;
-    { IOCP-SEND-1 — set when the response can no longer be delivered whole: a
+    { Set when the response can no longer be delivered whole: a
       send failed, or bytes arrived after the response was already delimited.
       The connection is then closed through the registry and never re-armed. }
     FDeliveryFailed: Boolean;
@@ -302,22 +302,22 @@ type
     class var FIocpHandle: THandle;
     class var FWorkers: TObjectList<THorseIocpWorker>;
     class var FRegistry: TIocpConnectionRegistry;
-    { IOCP-LISTEN-1 — set by a successful WSAStartup, so that a failed or
+    { Set by a successful WSAStartup, so that a failed or
       repeated stop never calls WSACleanup without its matching startup. }
     class var FWinsockStarted: Boolean;
-    { IOCP-LISTEN-1 — 1 from the moment a Listen is accepted until its thread
+    { 1 from the moment a Listen is accepted until its thread
       has run DoOnStopListen and returns, failure included. Taken atomically,
       so that one Listen cycle runs at a time. }
     class var FListenCycle: Integer;
-    { IOCP-LISTEN-1 — set as the last step of releasing the listen resources;
+    { Set as the last step of releasing the listen resources;
       the Listen thread waits on it, so that its cycle ends only after the
       release is over. }
     class var FStopSignal: TEvent;
-    { IOCP-LISTEN-1 — serializes opening and releasing the listen resources,
+    { Serializes opening and releasing the listen resources,
       so that a release never runs over the resources of the next cycle. The release waits for the workers
       while it holds this lock, so nothing that runs on a worker may take it. }
     class var FLifecycleLock: TCriticalSection;
-    { IOCP-LISTEN-1 — guards only the port and host a cycle takes, and is never
+    { Guards only the port and host a cycle takes, and is never
       held while waiting, so that a refused Listen fails at once even while a
       stop is still releasing. }
     class var FAddressLock: TCriticalSection;
@@ -353,7 +353,7 @@ type
     class procedure StopListen; override;
     class procedure StopListenGraceful(const ATimeoutMS: Integer = 5000); override;
     class function IsRunning: Boolean;
-    { IOCP-SEND-1 — connection contexts held by the registry, pending accepts
+    { Connection contexts held by the registry, pending accepts
       included. Lets tests check that closed connections leave it. }
     class function ConnectionCount: Integer; static;
 
@@ -402,7 +402,7 @@ var
   fnGetAcceptExSockaddrs: TGetAcceptExSockaddrs = nil;
 
 const
-  { IOCP-LISTEN-1 — the value winsock2.h gives SO_EXCLUSIVEADDRUSE, declared
+  { The value winsock2.h gives SO_EXCLUSIVEADDRUSE, declared
     here so that the provider does not depend on the WinSock2 unit of each
     compiler declaring it. On Windows, SO_REUSEADDR lets a second socket bind
     a port that another one is already listening on. }
@@ -416,7 +416,7 @@ const
   LISTEN_SOCKET_FAILED = 'Não foi possível criar o socket de escuta da porta %s. (código %s)';
   LISTEN_ALREADY_RUNNING = 'O servidor já está escutando na porta %s. Pare o servidor antes de escutar de novo.';
 
-{ IOCP-LISTEN-1 — <host>:<port>, or the port alone when every interface is
+{ <host>:<port>, or the port alone when every interface is
   listened on. }
 function ListenAddress(const AHost: string; const APort: Integer): string;
 begin
@@ -1084,7 +1084,7 @@ begin
   Result := TEncoding.UTF8.GetBytes(LHeaderStr);
 end;
 
-{ IOCP-SEND-1 — the socket is blocking, so send and WSASend usually take every
+{ The socket is blocking, so send and WSASend usually take every
   byte offered; the API still allows a partial count, so every caller loops
   through SendAll. }
 function IocpWinsockSend(ASocket: TSocket; const ABuffer; ALength: Integer): Integer;
@@ -1126,7 +1126,7 @@ begin
     Result := Integer(LBytesSent);
 end;
 
-{ IOCP-SEND-1 — sends AData[AOffset..AOffset + ACount - 1] until every byte is
+{ Sends AData[AOffset..AOffset + ACount - 1] until every byte is
   out. On a failure the connection is abandoned and the result is False. }
 function TIocpRawResponse.SendAll(const AData: TBytes; AOffset, ACount: Integer): Boolean;
 var
@@ -1211,7 +1211,7 @@ begin
     {$ENDIF}
   end;
 
-  { IOCP-SEND-1 — an empty stream still needs Content-Length: 0, or a keep-alive
+  { An empty stream still needs Content-Length: 0, or a keep-alive
     client cannot tell where the response ends. A length or a transfer coding
     the handler set is kept, and 204/304 carry no Content-Length (RFC 9110). }
   LStreamSize := AStream.Size - AStream.Position;
@@ -1268,7 +1268,7 @@ begin
       (TInterfacedWebResponse(ARes.RawWebResponse).Content <> '')));
 end;
 
-{ IOCP-SEND-1 — a connection is always closed through the registry: it removes
+{ A connection is always closed through the registry: it removes
   the context, ends the connection once and releases the registry's reference,
   while the work item keeps its own until it ends; the handle goes with the
   last reference (IOCP-STOP-1). }
@@ -1310,7 +1310,7 @@ var
   LAdapterHeaders: TStrings;
   LAdapterIdx: Integer;
 begin
-  { IOCP-SEND-1 — SendStream already put the response on the wire. A body that
+  { SendStream already put the response on the wire. A body that
     shows up afterwards (the error response the router builds when the handler
     raises after streaming) would land after a delimited response on a reusable
     connection, so the connection is closed instead. }
@@ -1396,7 +1396,7 @@ begin
   else if (ARes.RawWebResponse <> nil) and (TInterfacedWebResponse(ARes.RawWebResponse).Content <> '') then
     LBodyBytes := TEncoding.UTF8.GetBytes(TInterfacedWebResponse(ARes.RawWebResponse).Content);
 
-  { IOCP-SEND-1 — the length is the body's, whatever the handler set, and
+  { The length is the body's, whatever the handler set, and
     204/304 carry none (RFC 9110). }
   RemoveHeader('Content-Length');
   if not StatusForbidsContentLength then
@@ -1637,7 +1637,7 @@ begin
           LData.RawRes.SendResponse(LData.Res);
         end
         else if LData.RawRes.FHeadersSent then
-          { IOCP-SEND-1 — a 500 cannot follow headers already sent. }
+          { A 500 cannot follow headers already sent. }
           LData.RawRes.AbandonConnection
         else
         begin
@@ -2089,7 +2089,7 @@ begin
   FHost := AValue;
 end;
 
-{ IOCP-LISTEN-1 — without the lifecycle lock: under FPC every request reads
+{ Without the lifecycle lock: under FPC every request reads
   the port on the worker, and under Delphi a request that asks for it reads it
   on the thread pool; a release holds the lock while it waits for the workers. }
 class function THorseProviderIOCP.GetPort: Integer;
@@ -2113,7 +2113,7 @@ begin
 end;
 
 class function THorseProviderIOCP.CreateListenSocket(const APort: Integer; const AHost: string): TSocket;
-{ IOCP-LISTEN-1 — the port is held exclusively, and every failure reads its
+{ The port is held exclusively, and every failure reads its
   error code before closesocket can overwrite it. }
 var
   LAddr: TSockAddrIn;
@@ -2196,7 +2196,7 @@ begin
     raise ListenError(LISTEN_SOCKET_FAILED, ListenAddress(FHost, FPort), LCode);
   FWinsockStarted := True;
 
-  { IOCP-LISTEN-1 — a failure from here on releases what was opened and
+  { A failure from here on releases what was opened and
     balances WSAStartup, so that the next Listen finds the port free. }
   try
     FListenSocket := CreateListenSocket(FPort, FHost);
@@ -2242,7 +2242,7 @@ begin
   ReleaseListenResources;
 end;
 
-{ IOCP-LISTEN-1 — the release a stop, a failed start or a failed listen
+{ The release a stop, a failed start or a failed listen
   callback runs, under the lock, signalling the Listen thread when it is over. }
 class procedure THorseProviderIOCP.ReleaseListenResources;
 begin
@@ -2290,7 +2290,7 @@ begin
   end;
 end;
 
-{ IOCP-LISTEN-1 — the callbacks are the ones set on OnListen and OnStopListen;
+{ The callbacks are the ones set on OnListen and OnStopListen;
   the Listen overloads that take callbacks set them first. A listen callback
   that raises takes the server down with it, as a failed InternalListen does.
   The wait ends when the release is over, so that the cycle the caller leaves
@@ -2333,7 +2333,7 @@ begin
   end;
 end;
 
-{ IOCP-LISTEN-1 — a Listen while another cycle is up, or still starting or
+{ A Listen while another cycle is up, or still starting or
   stopping, is refused before it changes the port, the host or the callbacks,
   so that the server already listening keeps running untouched. }
 class procedure THorseProviderIOCP.EnterListenCycle;
@@ -2352,7 +2352,7 @@ begin
   end;
 end;
 
-{ IOCP-LISTEN-1 — the port and host under the address lock, for the Listen
+{ The port and host under the address lock, for the Listen
   overloads that keep one of them. }
 class procedure THorseProviderIOCP.ReadAddress(out APort: Integer; out AHost: string);
 begin
@@ -2380,7 +2380,7 @@ begin
   end;
 end;
 
-{ IOCP-LISTEN-1 — the overloads that take callbacks always set them, nil
+{ The overloads that take callbacks always set them, nil
   included, as HttpSys and Console do, so that a repeated Listen never runs the
   callbacks of the previous one. }
 class procedure THorseProviderIOCP.Listen(const APort: Integer; const AHost: string; const ACallbackListen: Horse.Proc.TProc; const ACallbackStopListen: Horse.Proc.TProc);
@@ -2429,7 +2429,7 @@ begin
   Listen(LPort, LHost, ACallbackListen, ACallbackStopListen);
 end;
 
-{ IOCP-LISTEN-1 — takes no callbacks, so it keeps OnListen and OnStopListen,
+{ Takes no callbacks, so it keeps OnListen and OnStopListen,
   as HttpSys does. }
 class procedure THorseProviderIOCP.ListenWithConfig(const APort: Integer; const AConfig: THorseCrossSocketConfig);
 begin
@@ -2506,7 +2506,7 @@ end;
 
 procedure TIocpStreamWriter.SendFully(const AData: TBytes; ALen: Integer);
 begin
-  { IOCP-STREAM-SENDFULL-1 / IOCP-SEND-1 — a single blocking send() may return a
+  { IOCP-STREAM-SENDFULL-1 — a single blocking send() may return a
     partial count (test 36). The response's SendAll loops until every byte is out;
     on a failure it closes the connection and IsConnected reports False. }
   if not Assigned(FRawRes) then

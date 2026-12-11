@@ -1,6 +1,6 @@
 program IndyStreamCheck;
 
-{ Streaming (SendStream) over the Indy provider (STREAM-INDY-1).
+{ Streaming (SendStream) over the Indy provider.
 
   Runs the real Console provider with keep-alive on and reads the wire with a
   raw TCP client, so headers and chunk framing are checked byte for byte:
@@ -12,8 +12,10 @@ program IndyStreamCheck;
 
   A streaming response must carry no Content-Length and a single
   "Transfer-Encoding: chunked", and its body must decode from the chunks.
-  Before STREAM-INDY-1 the writer sent "Content-Length: 0", so the client
-  ended the response at the header (and, chunked, received both headers).
+  #642 made every HTTP/1.1 stream chunked on Indy and dropped the
+  "Content-Length: 0". Before this fix the response still carried
+  "Transfer-Encoding: chunked" twice: once from the ResponseInfo property
+  and once from the custom header that SendHeaders adds.
 
   Exit code 0 and a "PASS:" line mean pass. }
 

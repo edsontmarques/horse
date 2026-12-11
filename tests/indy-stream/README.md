@@ -13,12 +13,12 @@ the SSE response, `/comum` on the same connection must answer 200, and on its
 own it must keep its `Content-Length`. The program prints the Indy version
 (`gsIdVersion`) and the compiler version.
 
-Until STREAM-INDY-1 the Indy branch of `THorseWebBrokerStreamWriter` sent
-`Content-Length: 0`. The client ended the response at the header, and the
-chunked mode sent `Content-Length` and `Transfer-Encoding` together. Indy writes
-a `Content-Length` whenever the response declares no non-identity
-`Transfer-Encoding` (it computes one from `ContentText` or `ContentStream`), so
-on Indy both modes are now chunked, SSE included.
+Since #642, every HTTP/1.1 stream is chunked on Indy, SSE included, and the
+Indy branch of `THorseWebBrokerStreamWriter` no longer sends `Content-Length: 0`.
+It still left two `Transfer-Encoding: chunked` headers on the wire: the one
+from `FResponseInfo.TransferEncoding`, and the custom header that
+`SendHeaders` adds, which Indy appends without removing duplicates. This fix
+keeps only the first.
 
 ## Windows
 
@@ -32,7 +32,7 @@ to `benchmarks/results/indy-stream-*`.
 ## Negative control
 
 `-HorseSource` points to a `src` folder from before the fix. The check must
-fail on `/sse` with "must not carry Content-Length".
+fail on `/sse` with "expected one Transfer-Encoding header, got 2".
 
 These tests need a licensed Delphi, so the public FPC job does not run them.
 Streaming over Indy assumes an HTTP/1.1 client; HTTP/1.0 clients are out of

@@ -1,6 +1,6 @@
 program IocpHttpCheck;
 
-{ HTTP over the IOCP provider (IOCP-SEND-1).
+{ HTTP over the IOCP provider.
 
   Runs the real IOCP provider on 127.0.0.1 and talks raw HTTP over TCP, so
   headers, framing and connection state are checked as they go on the wire.

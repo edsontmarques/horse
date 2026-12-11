@@ -3,7 +3,7 @@ param(
     [string]$HorseSource = ''
 )
 
-# HTTP over the IOCP provider (IOCP-SEND-1), Windows only.
+# HTTP over the IOCP provider, Windows only.
 # -Version picks the RAD Studio folder (19.0 = Delphi 10.2 Tokyo).
 # -HorseSource points to another src folder for the negative control.
 

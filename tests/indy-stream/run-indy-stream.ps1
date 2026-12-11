@@ -4,14 +4,14 @@ param(
     [string]$HorseSource = ''
 )
 
-# Streaming over the Indy provider (STREAM-INDY-1), Windows only.
+# Streaming over the Indy provider, Windows only.
 # -Version picks the RAD Studio folder (19.0 = Delphi 10.2 Tokyo).
 # -HorseSource points to another src folder for the negative control.
 
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$root = (Resolve-Path (Join-Path $PSScriptRoot '../..')).ProviderPath
 if (-not $HorseSource) { $HorseSource = Join-Path $root 'src' }
-$HorseSource = (Resolve-Path -LiteralPath $HorseSource).Path
+$HorseSource = (Resolve-Path -LiteralPath $HorseSource).ProviderPath
 $studio = "C:/Program Files (x86)/Embarcadero/Studio/$Version"
 $compiler = "$studio/bin/dcc32.exe"
 $library = "$studio/lib/win32/release"
@@ -41,6 +41,9 @@ while (Get-NetTCPConnection -LocalPort 19264 -State Listen -ErrorAction Silently
 $log = "$output/run.log"
 $process = Start-Process -FilePath "$output/$program.exe" -WindowStyle Hidden `
     -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+# Windows PowerShell 5.1 leaves ExitCode empty unless the handle is opened
+# while the process runs.
+$null = $process.Handle
 try {
     if (-not $process.WaitForExit(40000)) {
         Stop-Process -Id $process.Id -Force

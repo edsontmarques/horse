@@ -89,6 +89,8 @@ type
     procedure ExecuteRouteWithDifferentParamNamesAndSharedPrefix;
     [Test]
     procedure ExecuteRouteCaseSensitivity;
+    [Test]
+    procedure RegisterRouteNoRaiseOnCaseFoldingDuplicate;
 {$IF SizeOf(Char) > 1}
     [Test]
     procedure ExecuteRouteWithUtf8LiteralAndParam;
@@ -180,7 +182,8 @@ begin
     else
     begin
       Assert.AreEqual(500, FResponse.Status);
-      Assert.AreEqual('Internal Application Error: route error', FResponse.BodyText);
+      Assert.AreEqual('Internal Application Error', FResponse.BodyText);
+      Assert.IsFalse(FResponse.BodyText.Contains('route error'), 'no-OnError fallback must not leak E.Message (CWE-209)');
     end;
   finally
     THorse.OnError(nil);
@@ -243,7 +246,8 @@ begin
       end);
     FRequest.Populate('GET', mtGet, '/cookie-error', '', '');
     Assert.IsTrue(FRouterTree.Execute(FRequest, FResponse));
-    Assert.AreEqual('Internal Application Error: cookie error', string(LRaw.Content));
+    Assert.AreEqual('Internal Application Error', string(LRaw.Content));
+    Assert.IsFalse(string(LRaw.Content).Contains('cookie error'), 'no-OnError fallback must not leak E.Message (CWE-209)');
     Assert.AreEqual(1, LRaw.Cookies.Count);
     Assert.AreEqual('retained', string(LRaw.Cookies[0].Value));
   finally
@@ -775,6 +779,76 @@ begin
   FRequest.Populate('GET', mtGet, '/PING', '', '');
   Assert.IsTrue(FRouterTree.Execute(FRequest, FResponse));
   Assert.IsTrue(LCalled);
+
+  THorseCore.CaseSensitive := False;
+end;
+
+procedure TTestHorseCoreRouterTree.RegisterRouteNoRaiseOnCaseFoldingDuplicate;
+var
+  LCalledFirst: Boolean;
+  LCalledSecond: Boolean;
+  LRaised: Boolean;
+begin
+  // Case 1: CaseSensitive=False, different-case same path.
+  // Second registration is a folding-only collision; first handler wins, no raise.
+  THorseCore.CaseSensitive := False;
+  LCalledFirst := False;
+  LCalledSecond := False;
+  FRouterTree.RegisterRoute(mtGet, '/PING',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    begin
+      LCalledFirst := True;
+    end);
+  FRouterTree.RegisterRoute(mtGet, '/ping',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    begin
+      LCalledSecond := True;
+    end);
+  FRequest.Populate('GET', mtGet, '/ping', '', '');
+  Assert.IsTrue(FRouterTree.Execute(FRequest, FResponse));
+  Assert.IsTrue(LCalledFirst,  '/PING handler (first) must be called');
+  Assert.IsFalse(LCalledSecond, '/ping handler (second, folding collision) must be silent');
+
+  // Case 2: CaseSensitive=False, exact same path twice — must raise.
+  FRouterTree.Free;
+  FRouterTree := THorseRouterTree.Create;
+  LRaised := False;
+  FRouterTree.RegisterRoute(mtGet, '/ping',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc) begin end);
+  try
+    FRouterTree.RegisterRoute(mtGet, '/ping',
+      procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc) begin end);
+  except
+    on E: Exception do
+      LRaised := True;
+  end;
+  Assert.IsTrue(LRaised, 'exact duplicate /ping must raise Duplicate route detected');
+
+  // Case 3: CaseSensitive=True — /PING and /ping are separate routes, both callable.
+  FRouterTree.Free;
+  FRouterTree := THorseRouterTree.Create;
+  THorseCore.CaseSensitive := True;
+  LCalledFirst := False;
+  LCalledSecond := False;
+  FRouterTree.RegisterRoute(mtGet, '/PING',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    begin
+      LCalledFirst := True;
+    end);
+  FRouterTree.RegisterRoute(mtGet, '/ping',
+    procedure(Req: THorseRequest; Res: THorseResponse; Next: TProc)
+    begin
+      LCalledSecond := True;
+    end);
+  FRequest.Clear;
+  FRequest.Populate('GET', mtGet, '/ping', '', '');
+  Assert.IsTrue(FRouterTree.Execute(FRequest, FResponse));
+  Assert.IsFalse(LCalledFirst,  '/PING handler must NOT match /ping in case-sensitive mode');
+  Assert.IsTrue(LCalledSecond, '/ping handler must match /ping in case-sensitive mode');
+  FRequest.Clear;
+  FRequest.Populate('GET', mtGet, '/PING', '', '');
+  Assert.IsTrue(FRouterTree.Execute(FRequest, FResponse));
+  Assert.IsTrue(LCalledFirst, '/PING handler must match /PING in case-sensitive mode');
 
   THorseCore.CaseSensitive := False;
 end;

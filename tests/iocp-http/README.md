@@ -19,7 +19,7 @@ the registry.
 | CA5 length | An empty stream answers with `Content-Length: 0` on a keep-alive connection, which then serves the next request. A 204 carries no `Content-Length`. |
 | CA6 load | 32 keep-alive clients, 50 rounds each of 8 MiB by `Send(string)` and 8 MiB by stream, arrive whole. This is a measure, not a negative control. |
 
-Until IOCP-SEND-1:
+Before this fix:
 - `WriteV` and the response sends ignored how many bytes went out;
 - the stream writer's failed send left `IsConnected` true;
 - a response without keep-alive closed the socket outside the registry, so its
@@ -42,7 +42,7 @@ a final `PASS:` line means all of them passed.
 ## Negative control
 
 The check needs the seam, so the previous source gets it first. From a
-checkout of the commit before IOCP-SEND-1:
+checkout of the commit before this fix:
 
 ```powershell
 git worktree add ../horse-before <commit-before-the-fix>

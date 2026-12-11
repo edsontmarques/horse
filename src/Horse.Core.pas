@@ -336,6 +336,13 @@ type
     {$IFNDEF FPC}
     function BasePatch(const APath: string; const ACallback: THorseCallbackResponse): THorseCoreBase; overload; override;
     {$ENDIF}
+
+    function BaseQuery(const APath: string; const ACallback: THorseCallback): THorseCoreBase; overload; override;
+    function BaseQuery(const APath: string; const ACallback: THorseCallbackRequestResponse): THorseCoreBase; overload; override;
+    function BaseQuery(const APath: string; const ACallback: THorseCallbackRequest): THorseCoreBase; overload; override;
+    {$IFNDEF FPC}
+    function BaseQuery(const APath: string; const ACallback: THorseCallbackResponse): THorseCoreBase; overload; override;
+    {$ENDIF}
   end;
 
 implementation
@@ -1392,6 +1399,33 @@ begin
 end;
 {$ENDIF}
 
+// Query
+function THorseCore.BaseQuery(const APath: string; const ACallback: THorseCallback): THorseCoreBase;
+begin
+  THorseCore.Query(APath, ACallback);
+  Result := Self;
+end;
+
+function THorseCore.BaseQuery(const APath: string; const ACallback: THorseCallbackRequestResponse): THorseCoreBase;
+begin
+  THorseCore.Query(APath, ACallback);
+  Result := Self;
+end;
+
+function THorseCore.BaseQuery(const APath: string; const ACallback: THorseCallbackRequest): THorseCoreBase;
+begin
+  THorseCore.Query(APath, ACallback);
+  Result := Self;
+end;
+
+{$IFNDEF FPC}
+function THorseCore.BaseQuery(const APath: string; const ACallback: THorseCallbackResponse): THorseCoreBase;
+begin
+  THorseCore.Query(APath, ACallback);
+  Result := Self;
+end;
+{$ENDIF}
+
 class procedure THorseCore.OnError(const ACallback: THorseOnError);
 begin
   FOnError := ACallback;
@@ -1448,7 +1482,9 @@ begin
     except
       on E: Exception do
       begin
-        AResponse.Send('Internal Application Error in OnError: ' + E.Message).Status(THTTPStatus.InternalServerError);
+        // SEC: a crashing OnError handler must NOT leak its E.Message to the
+        // client (CWE-209); the generic 500 mirrors the router fallback.
+        AResponse.Send('Internal Application Error in OnError').Status(THTTPStatus.InternalServerError);
       end;
     end;
   end
